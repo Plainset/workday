@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Week totals beside every row of the month calendar (days worked, daily average and goal days); the row you
+  point at is highlighted.
+- Insights under the calendar for the shown month or year: days worked, average per day worked, average per week,
+  goal hit rate and best day.
 - "This week" total in the calendar summary (current week, starting on your Mac's first weekday).
 - Optional sync between your own Macs through a shared folder — by default *Workday Sync* in iCloud Drive. No
   account or server. Sessions, edits, deletions, the running timer, the daily goal, reminders and "goal reached"

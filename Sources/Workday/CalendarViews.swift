@@ -70,9 +70,12 @@ struct CalendarRootView: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.bottom, 22)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+            PeriodInsights(month: month, mode: mode)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 18)
         }
         .background(Theme.windowBackground(scheme))
         .sheet(item: $editingDay) { day in
@@ -271,8 +274,10 @@ struct MonthGridView: View {
     @State private var focusedDay: DayKey?
     @State private var hovered: DayKey?
     @FocusState private var gridFocused: Bool
+    @State private var hoveredRow: Int?
 
     private let spacing: CGFloat = 9
+    private let weekColumnWidth: CGFloat = 92
 
     var body: some View {
         let cal = model.calendar
@@ -296,11 +301,16 @@ struct MonthGridView: View {
                         .foregroundStyle(Theme.secondaryText(scheme))
                         .frame(maxWidth: .infinity)
                 }
+                Text("Week")
+                    .font(.system(size: 11, weight: .semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.secondaryText(scheme))
+                    .frame(width: weekColumnWidth)
             }
             .accessibilityHidden(true)
 
             GeometryReader { geo in
-                let cellW = (geo.size.width - spacing * 6) / 7
+                let cellW = (geo.size.width - weekColumnWidth - spacing * 7) / 7
                 let cellH = (geo.size.height - spacing * CGFloat(rows - 1)) / CGFloat(rows)
                 let rect: (MonthGridCell) -> CGRect = { c in
                     CGRect(x: CGFloat(c.column) * (cellW + spacing), y: CGFloat(c.row) * (cellH + spacing), width: cellW, height: cellH)
@@ -354,6 +364,19 @@ struct MonthGridView: View {
                                 }
                             }
                     }
+                    // One total per grid row (a full calendar week, including adjacent-month days).
+                    ForEach(0..<rows, id: \.self) { row in
+                        let days = cells.filter { $0.row == row }.map(\.day)
+                        // The row you're pointing at (or have keyboard focus in) is highlighted.
+                        let pointed = hoveredRow == row || hovered.map(days.contains) == true
+                            || (gridFocused && focusedDay.map(days.contains) == true)
+                        WeekRowSummary(stats: ledger.periodStats(days, now: now),
+                                       isCurrent: days.contains(today), emphasized: pointed,
+                                       compact: cellH < 70, firstDay: days.first ?? month.firstDay)
+                            .frame(width: weekColumnWidth, height: cellH)
+                            .offset(x: 7 * (cellW + spacing), y: CGFloat(row) * (cellH + spacing))
+                            .onHover { hoveredRow = $0 ? row : (hoveredRow == row ? nil : hoveredRow) }
+                    }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
             }
@@ -385,6 +408,104 @@ struct MonthGridView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(DateFormatter.make("MMMMyyyy", calendar: cal).string(from: month.firstDay.noon(in: cal)))
+    }
+}
+
+/// The week total beside a month-grid row, with days worked and goal days underneath.
+struct WeekRowSummary: View {
+    var stats: WorkStats.PeriodStats
+    var isCurrent: Bool
+    var emphasized: Bool
+    var compact: Bool
+    var firstDay: DayKey
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(DurationFormat.short(stats.totalSeconds))
+                .font(.system(size: compact ? 13 : 16, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .foregroundStyle(stats.totalSeconds > 0 ? Color.primary : Theme.secondaryText(scheme))
+            if stats.workedDays > 0 {
+                Text("\(stats.workedDays) day\(stats.workedDays == 1 ? "" : "s")")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Theme.secondaryText(scheme))
+                    .lineLimit(1)
+                if !compact {
+                    Text("avg \(DurationFormat.short(stats.averagePerWorkedDay))")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.secondaryText(scheme))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if stats.goalDays > 0 {
+                        Label("\(stats.goalDays)", systemImage: "checkmark.seal.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Theme.orange)
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, compact ? 6 : 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(shape.fill(Theme.orange.opacity(emphasized ? 0.16 : (isCurrent ? 0.09 : 0.04))))
+        .overlay(shape.strokeBorder(Theme.orange.opacity(emphasized ? 0.55 : (isCurrent ? 0.35 : 0)), lineWidth: 1.5))
+        .animation(.easeOut(duration: 0.15), value: emphasized)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Week of \(DateFormatter.make("dMMMM", calendar: model.calendar).string(from: firstDay.noon(in: model.calendar))): "
+                            + "\(DurationFormat.spoken(stats.totalSeconds)), \(stats.workedDays) days worked, \(stats.goalDays) met the goal")
+    }
+}
+
+/// Insight metrics for the displayed month or year: days worked, averages and the best day.
+struct PeriodInsights: View {
+    var month: MonthKey
+    var mode: CalendarMode
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let cal = model.calendar
+        let ledger = model.ledger
+        let now = model.displayNow
+        let days = mode == .month ? month.days(calendar: cal)
+                                  : (1...12).flatMap { MonthKey(year: month.year, month: $0).days(calendar: cal) }
+        let s = ledger.periodStats(days, now: now)
+        HStack(spacing: 22) {
+            item("Days worked", s.elapsedDays > 0 ? "\(s.workedDays) of \(s.elapsedDays)" : "—")
+            item("Avg per day worked", s.workedDays > 0 ? DurationFormat.short(s.averagePerWorkedDay) : "—")
+            item("Avg per week", s.averagePerWeek.map(DurationFormat.short) ?? "—")
+            item("Goal hit rate", s.elapsedDays > 0 ? "\(Int((Double(s.goalDays) / Double(s.elapsedDays) * 100).rounded()))%" : "—")
+            item("Best day", s.bestDay.map {
+                "\(DateFormatter.make("EEEdMMM", calendar: cal).string(from: $0.noon(in: cal))) · \(DurationFormat.short(s.bestSeconds))"
+            } ?? "—")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Theme.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func item(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(Theme.secondaryText(scheme))
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
