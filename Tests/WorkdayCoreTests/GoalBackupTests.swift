@@ -69,10 +69,15 @@ struct GoalTests {
         #expect(s.bestDay == DayKey(year: 2026, month: 10, day: 20))
         #expect(s.bestSeconds == 10 * 3600)
         #expect(s.averagePerWorkedDay == 6 * 3600)
-        #expect((s.averagePerWeek ?? -1) == 24 * 3600)                                              // under a week: the total
+        // Explicit types keep older compilers' type-checker fast (CI uses Swift 6.1).
+        let weekTotal: TimeInterval = 24 * 3600
+        let weekAverage: TimeInterval = s.averagePerWeek ?? -1
+        #expect(weekAverage == weekTotal)                                                     // under a week: the total
         let month = ledger.periodStats(MonthKey(year: 2026, month: 10).days(calendar: calendar()))
         #expect(month.elapsedDays == 23)
-        #expect((month.averagePerWeek ?? -1) == 24 * 3600 / (23.0 / 7))
+        let weeksElapsed: TimeInterval = 23.0 / 7
+        let monthAverage: TimeInterval = month.averagePerWeek ?? -1
+        #expect(monthAverage == weekTotal / weeksElapsed)
 
         let future = ledger.periodStats(MonthKey(year: 2026, month: 11).days(calendar: calendar()))
         #expect(future.totalSeconds == 0 && future.bestDay == nil && future.averagePerWeek == nil)
