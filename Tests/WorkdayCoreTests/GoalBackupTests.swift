@@ -51,6 +51,34 @@ struct GoalTests {
                 == DayKey(year: 2026, month: 10, day: 18))
     }
 
+    @Test("Period stats: week rows and month insights count worked, goal and elapsed days, best day and averages")
+    func periodStats() throws {
+        // Friday 23 Oct 2026, goal 8h.
+        let (ledger, clock, _) = try makeLedger(at: date(2026, 10, 23, 10, 0))
+        try ledger.addSession(start: date(2026, 10, 19, 9), end: date(2026, 10, 19, 17))      // Mon 8h (goal)
+        try ledger.addSession(start: date(2026, 10, 20, 9), end: date(2026, 10, 20, 19))      // Tue 10h (goal, best)
+        try ledger.addSession(start: date(2026, 10, 22, 9), end: date(2026, 10, 22, 13))      // Thu 4h
+        try ledger.start()
+        clock.advance(2 * 3600)                                                               // Fri live 2h
+        let week = MonthGridLayout.week(containing: DayKey(year: 2026, month: 10, day: 23), calendar: calendar())
+        let s = ledger.periodStats(week)
+        #expect(s.totalSeconds == 24 * 3600)
+        #expect(s.workedDays == 4)
+        #expect(s.goalDays == 2)
+        #expect(s.elapsedDays == 5)                                                           // Mon–Fri; weekend is future
+        #expect(s.bestDay == DayKey(year: 2026, month: 10, day: 20))
+        #expect(s.bestSeconds == 10 * 3600)
+        #expect(s.averagePerWorkedDay == 6 * 3600)
+        #expect((s.averagePerWeek ?? -1) == 24 * 3600)                                              // under a week: the total
+        let month = ledger.periodStats(MonthKey(year: 2026, month: 10).days(calendar: calendar()))
+        #expect(month.elapsedDays == 23)
+        #expect((month.averagePerWeek ?? -1) == 24 * 3600 / (23.0 / 7))
+
+        let future = ledger.periodStats(MonthKey(year: 2026, month: 11).days(calendar: calendar()))
+        #expect(future.totalSeconds == 0 && future.bestDay == nil && future.averagePerWeek == nil)
+        #expect(future.averagePerWorkedDay == 0)
+    }
+
     @Test("Missed completed day breaks the streak; settings persist and are clamped")
     func streakBreak() throws {
         let (ledger, _, dir) = try makeLedger(at: date(2026, 10, 23, 10, 0))

@@ -277,6 +277,14 @@ public final class WorkLedger {
             .reduce(0) { $0 + total(for: $1, now: now) }
     }
 
+    /// Totals, averages and best day over `days`, live session included.
+    public func periodStats(_ days: [DayKey], now: Date? = nil) -> WorkStats.PeriodStats {
+        let now = now ?? clock()
+        return WorkStats.periodStats(days: days, today: today(now: now), goalSeconds: settings.dailyGoalSeconds) {
+            total(for: $0, now: now)
+        }
+    }
+
     public func goalProgress(now: Date? = nil) -> Double {
         let goal = settings.dailyGoalSeconds
         guard goal > 0 else { return 0 }

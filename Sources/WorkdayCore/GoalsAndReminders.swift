@@ -56,6 +56,44 @@ public enum WorkStats {
         }
         return summary
     }
+
+    /// Totals and averages over any set of days (a calendar-grid week row, a month, a year).
+    public struct PeriodStats: Equatable, Sendable {
+        public var totalSeconds: TimeInterval = 0
+        /// Days with any work.
+        public var workedDays = 0
+        /// Days meeting the daily goal.
+        public var goalDays = 0
+        /// Days up to and including today (future days are excluded from averages).
+        public var elapsedDays = 0
+        /// The single day with the most time (earliest on ties); nil when nothing was worked.
+        public var bestDay: DayKey?
+        public var bestSeconds: TimeInterval = 0
+
+        public init() {}
+
+        /// Average over the days that had any work.
+        public var averagePerWorkedDay: TimeInterval { workedDays > 0 ? totalSeconds / Double(workedDays) : 0 }
+        /// Average per seven elapsed days (the first week counts as one whole week, so a few days in don't
+        /// project an inflated figure); nil before the period has started.
+        public var averagePerWeek: TimeInterval? {
+            elapsedDays > 0 ? totalSeconds / max(1, Double(elapsedDays) / 7) : nil
+        }
+    }
+
+    public static func periodStats(days: [DayKey], today: DayKey, goalSeconds: TimeInterval,
+                                   total: (DayKey) -> TimeInterval) -> PeriodStats {
+        var s = PeriodStats()
+        for day in days {
+            let t = total(day)
+            s.totalSeconds += t
+            if t > 0 { s.workedDays += 1 }
+            if goalSeconds > 0, t >= goalSeconds { s.goalDays += 1 }
+            if day <= today { s.elapsedDays += 1 }
+            if t > s.bestSeconds { s.bestSeconds = t; s.bestDay = day }
+        }
+        return s
+    }
 }
 
 /// Kinds of local notifications. Each fires at most once per local day.
